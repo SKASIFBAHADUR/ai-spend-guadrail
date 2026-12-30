@@ -1,0 +1,4 @@
+rootProject.name = 'ai-spend-guardrail'
+
+include 'server'
+include 'agent-client'
