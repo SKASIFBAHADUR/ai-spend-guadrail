@@ -1,7 +1,6 @@
 package com.spendguard.audit;
 
 import com.spendguard.TestcontainersConfiguration;
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
@@ -39,8 +38,7 @@ class AuditConcurrencyTest {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         int writers = 12;
         try (var executor = Executors.newFixedThreadPool(6)) {
-            List<java.util.concurrent.Future<?>> futures =
-                    java.util.stream.IntStream.range(0, writers)
+            var futures = java.util.stream.IntStream.range(0, writers)
                             .mapToObj(i -> executor.submit(() -> transaction.executeWithoutResult(
                                     status -> audit.append(organizationId, "CONCURRENT",
                                             "SYSTEM", null, null, "event-" + i))))
