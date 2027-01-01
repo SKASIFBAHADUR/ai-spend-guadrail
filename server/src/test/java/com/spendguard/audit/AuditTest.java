@@ -49,8 +49,8 @@ class AuditTest {
     @Test
     void deletingLastRowIsDetected() {
         Long lastSeq = jdbc.queryForObject(
-                "SELECT MAX(seq) FROM audit_event WHERE organization_id = ?",
-                Long.class, org);
+                "SELECT last_seq FROM audit_chain_head WHERE id = 1",
+                Long.class);
         jdbc.update("DELETE FROM audit_event WHERE seq = ?", lastSeq);
 
         AuditService.VerifyResult result = audit.verifyChain();
