@@ -1,8 +1,13 @@
-
 package com.spendguard.identity;
 
 import com.spendguard.audit.AuditService;
 import com.spendguard.common.ConflictException;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,19 +24,15 @@ public class UserController {
     private final PasswordEncoder passwordEncoder;
     private final AuditService audit;
 
-    public UserController(
-            AppUserRepository users,
-            PasswordEncoder passwordEncoder,
-            AuditService audit) {
+    public UserController(AppUserRepository users, PasswordEncoder passwordEncoder,
+                          AuditService audit) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.audit = audit;
     }
 
-    @GetMapping("/api/users/me")
-    public Map<String, Object> me(
-            @AuthenticationPrincipal AppPrincipal principal) {
-
+    @GetMapping("/api/me")
+    public Map<String, Object> me(@AuthenticationPrincipal AppPrincipal principal) {
         return Map.of(
                 "id", principal.getUserId(),
                 "email", principal.getUsername(),
@@ -43,49 +44,47 @@ public class UserController {
     @Transactional
     public ResponseEntity<Map<String, Object>> create(
             @AuthenticationPrincipal AppPrincipal principal,
-            @RequestBody CreateUserRequest request) {
-
-        if (request.email() == null || request.email().isBlank()
-                || request.password() == null || request.password().isBlank()
-                || request.role() == null) {
-            throw new IllegalArgumentException(
-                    "Email, password and role are required");
-        }
-
+            @Valid @RequestBody CreateUserRequest request) {
         if (users.findByEmail(request.email()).isPresent()) {
             throw new ConflictException("Email already exists");
         }
 
-        AppUser user = new AppUser(
-                principal.getOrganizationId(),
-                request.email(),
-                passwordEncoder.encode(request.password()),
-                request.role()
-        );
+        AppUser user = new AppUser(principal.getOrganizationId(), request.email(),
+                passwordEncoder.encode(request.password()), request.role());
+        try {
+            // Flush exposes the unique-email race before appending the audit event.
+            users.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            if (isEmailUniqueViolation(e)) {
+                throw new ConflictException("Email already exists");
+            }
+            throw e;
+        }
 
-        users.save(user);
+        audit.append(principal.getOrganizationId(), "USER_CREATED", "USER",
+                principal.getUserId(), user.getId(),
+                "email=" + user.getEmail() + ";role=" + user.getRole());
 
-        audit.append(
-                principal.getOrganizationId(),
-                "USER_CREATED",
-                "USER",
-                principal.getUserId(),
-                user.getId(),
-                "email=" + user.getEmail() + ";role=" + user.getRole()
-        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+                "id", user.getId(),
+                "email", user.getEmail(),
+                "role", user.getRole()
+        ));
+    }
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(
-                Map.of(
-                        "id", user.getId(),
-                        "email", user.getEmail(),
-                        "role", user.getRole()
-                )
-        );
+    private boolean isEmailUniqueViolation(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause.getMessage() != null
+                    && cause.getMessage().contains("app_user_email_key")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public record CreateUserRequest(
-            String email,
-            String password,
-            Role role
+            @NotBlank @Email @Size(max = 200) String email,
+            @NotBlank String password,
+            @NotNull Role role
     ) {}
 }

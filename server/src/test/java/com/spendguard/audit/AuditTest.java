@@ -31,7 +31,6 @@ class AuditTest {
                 "INSERT INTO organization (id, name, budget_paise) VALUES (?, 't', 1)",
                 org
         );
-
         audit.append(org, "A", "SYSTEM", null, null, "first");
         audit.append(org, "B", "SYSTEM", null, null, "second");
     }
@@ -44,18 +43,30 @@ class AuditTest {
     @Test
     void editedRowIsDetected() {
         jdbc.update("UPDATE audit_event SET payload = 'changed' WHERE seq = 1");
-
         assertThat(audit.verifyChain().brokenAtSeq()).isEqualTo(1L);
-   }
+    }
 
     @Test
     void deletingLastRowIsDetected() {
         jdbc.update("DELETE FROM audit_event WHERE seq = 2");
-
         AuditService.VerifyResult result = audit.verifyChain();
-
         assertThat(result.valid()).isFalse();
         assertThat(result.eventsChecked()).isEqualTo(1);
         assertThat(result.brokenAtSeq()).isEqualTo(2L);
+    }
+
+    @Test
+    void latestEventsAreScopedToTheRequestedOrganization() {
+        UUID otherOrg = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO organization (id, name, budget_paise) VALUES (?, 'other', 1)",
+                otherOrg);
+        audit.append(otherOrg, "OTHER_ORG_EVENT", "SYSTEM", null, null, "private");
+        assertThat(audit.latest(org))
+                .extracting(AuditService.Event::organizationId)
+                .containsOnly(org);
+        assertThat(audit.latest(otherOrg))
+                .extracting(AuditService.Event::eventType)
+                .containsExactly("OTHER_ORG_EVENT");
     }
 }

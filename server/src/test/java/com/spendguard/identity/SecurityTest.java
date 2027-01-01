@@ -1,4 +1,3 @@
-
 package com.spendguard.identity;
 
 import com.spendguard.TestcontainersConfiguration;
@@ -25,75 +24,46 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
 @Transactional
 class SecurityTest {
 
-    @Autowired
-    WebApplicationContext context;
-
-    @Autowired
-    AppUserRepository users;
-
-    @Autowired
-    OrganizationRepository orgs;
-
-    @Autowired
-    PasswordEncoder encoder;
-
+    @Autowired WebApplicationContext context;
+    @Autowired AppUserRepository users;
+    @Autowired OrganizationRepository orgs;
+    @Autowired PasswordEncoder encoder;
     MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        mvc = webAppContextSetup(context)
-                .apply(springSecurity())
-                .build();
-
-        Organization org = orgs.save(
-                new Organization("Test Organization", 1000));
-
-        users.save(new AppUser(
-                org.getId(),
-                "a@test.com",
-                encoder.encode("password-123"),
-                Role.USER
-        ));
+        mvc = webAppContextSetup(context).apply(springSecurity()).build();
+        Organization org = orgs.save(new Organization("Test Organization", 1000));
+        users.save(new AppUser(org.getId(), "a@test.com",
+                encoder.encode("password-123"), Role.USER));
     }
 
     @Test
     void goodAndBadPassword() throws Exception {
-        mvc.perform(formLogin("/api/login")
-                        .user("a@test.com")
-                        .password("password-123"))
+        mvc.perform(formLogin("/api/login").user("a@test.com").password("password-123"))
                 .andExpect(status().isOk());
-
-        mvc.perform(formLogin("/api/login")
-                        .user("a@test.com")
-                        .password("wrong"))
+        mvc.perform(formLogin("/api/login").user("a@test.com").password("wrong"))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     void inactiveUserCannotLogin() throws Exception {
-        AppUser account = users.findByEmail("a@test.com")
-                .orElseThrow();
-
+        AppUser account = users.findByEmail("a@test.com").orElseThrow();
         account.deactivate();
         users.saveAndFlush(account);
-
-        mvc.perform(formLogin("/api/login")
-                        .user("a@test.com")
-                        .password("password-123"))
+        mvc.perform(formLogin("/api/login").user("a@test.com").password("password-123"))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     void userCannotReachAdminPaths() throws Exception {
-        mvc.perform(get("/api/admin/users")
-                        .with(user("u").roles("USER")))
+        mvc.perform(get("/api/admin/users").with(user("u").roles("USER")))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void postWithoutCsrfTokenFails() throws Exception {
-        mvc.perform(post("/api/admin/users")
-                        .with(user("a").roles("ADMIN")))
+        mvc.perform(post("/api/admin/users").with(user("a").roles("ADMIN")))
                 .andExpect(status().isForbidden());
     }
 }
