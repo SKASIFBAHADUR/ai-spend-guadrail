@@ -1,5 +1,6 @@
 package com.spendguard.agentauth;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -15,7 +16,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class AgentSignatureFilter extends OncePerRequestFilter {
     private static final int MAX_BODY = 16 * 1024;
@@ -30,12 +30,6 @@ public class AgentSignatureFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
         try {
-            String agent = single(request, "X-Agent-Id", true);
-            String key = single(request, "X-Key-Id", true);
-            String timestamp = single(request, "X-Timestamp", true);
-            String nonce = single(request, "X-Nonce", true);
-            String signature = single(request, "X-Signature", true);
-            String idempotency = single(request, "Idempotency-Key", false);
             if (request.getContentLengthLong() > MAX_BODY) {
                 writeProblem(response, HttpStatus.PAYLOAD_TOO_LARGE, "Request body too large");
                 return;
@@ -45,6 +39,12 @@ public class AgentSignatureFilter extends OncePerRequestFilter {
                 writeProblem(response, HttpStatus.PAYLOAD_TOO_LARGE, "Request body too large");
                 return;
             }
+            String agent = single(request, "X-Agent-Id", true);
+            String key = single(request, "X-Key-Id", true);
+            String timestamp = single(request, "X-Timestamp", true);
+            String nonce = single(request, "X-Nonce", true);
+            String signature = single(request, "X-Signature", true);
+            String idempotency = single(request, "Idempotency-Key", false);
             String pathAndQuery = request.getRequestURI()
                     + (request.getQueryString() == null ? "" : "?" + request.getQueryString());
             UUID agentId = verifier.authenticate(request.getMethod(), pathAndQuery, body,
@@ -76,7 +76,7 @@ public class AgentSignatureFilter extends OncePerRequestFilter {
             throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
-        mapper.writeValue(response.getOutputStream(), problem);
+        mapper.writeValue(response.getOutputStream(),
+                ProblemDetail.forStatusAndDetail(status, detail));
     }
 }
