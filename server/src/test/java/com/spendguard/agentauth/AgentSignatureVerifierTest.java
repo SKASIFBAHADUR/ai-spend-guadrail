@@ -55,12 +55,11 @@ class AgentSignatureVerifierTest {
         key = new AgentKey(AGENT_ID, PUBLIC_KEY);
         verifier = new AgentSignatureVerifier(agents, keys, nonces,
                 Clock.fixed(NOW, ZoneOffset.UTC));
-        when(agents.findById(AGENT_ID)).thenReturn(Optional.of(agent));
-        when(keys.findByIdAndAgentId(KEY_ID, AGENT_ID)).thenReturn(Optional.of(key));
     }
 
     @Test
     void acceptsMalformedIdempotencyValueWhenSignatureCoversRawValue() throws Exception {
+        stubActiveAgentAndKey();
         String rawIdempotencyKey = "bad key";
         String signature = sign("GET", "/api/agent/listings", new byte[0], rawIdempotencyKey);
         when(nonces.claim(eq(AGENT_ID), eq(NONCE), eq(NOW.plusSeconds(120))))
@@ -75,6 +74,7 @@ class AgentSignatureVerifierTest {
 
     @Test
     void rejectsReplayWhenNonceWasAlreadyClaimed() throws Exception {
+        stubActiveAgentAndKey();
         String signature = sign("GET", "/api/agent/listings", new byte[0], null);
         when(nonces.claim(eq(AGENT_ID), eq(NONCE), eq(NOW.plusSeconds(120))))
                 .thenReturn(false);
@@ -86,6 +86,7 @@ class AgentSignatureVerifierTest {
 
     @Test
     void rejectsDisabledAgentBeforeClaimingNonce() throws Exception {
+        when(agents.findById(AGENT_ID)).thenReturn(Optional.of(agent));
         agent.disable();
         String signature = sign("GET", "/api/agent/listings", new byte[0], null);
 
@@ -104,7 +105,7 @@ class AgentSignatureVerifierTest {
         verify(agents, never()).findById(any());
     }
 
-    private static String sign(String method, String path, byte[] body, String idempotency)
+    private void stubActiveAgentAndKey() {\n        when(agents.findById(AGENT_ID)).thenReturn(Optional.of(agent));\n        when(keys.findByIdAndAgentId(KEY_ID, AGENT_ID)).thenReturn(Optional.of(key));\n    }\n\n    private static String sign(String method, String path, byte[] body, String idempotency)
             throws Exception {
         var privateKey = KeyFactory.getInstance("Ed25519").generatePrivate(
                 new PKCS8EncodedKeySpec(Base64.getDecoder().decode(PRIVATE_KEY)));
