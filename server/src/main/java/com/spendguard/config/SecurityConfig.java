@@ -1,6 +1,5 @@
 package com.spendguard.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.spendguard.agentauth.AgentSignatureFilter;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
