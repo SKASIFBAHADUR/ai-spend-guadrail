@@ -105,7 +105,12 @@ class AgentSignatureVerifierTest {
         verify(agents, never()).findById(any());
     }
 
-    private void stubActiveAgentAndKey() {\n        when(agents.findById(AGENT_ID)).thenReturn(Optional.of(agent));\n        when(keys.findByIdAndAgentId(KEY_ID, AGENT_ID)).thenReturn(Optional.of(key));\n    }\n\n    private static String sign(String method, String path, byte[] body, String idempotency)
+    private void stubActiveAgentAndKey() {
+        when(agents.findById(AGENT_ID)).thenReturn(Optional.of(agent));
+        when(keys.findByIdAndAgentId(KEY_ID, AGENT_ID)).thenReturn(Optional.of(key));
+    }
+
+    private static String sign(String method, String path, byte[] body, String idempotency)
             throws Exception {
         var privateKey = KeyFactory.getInstance("Ed25519").generatePrivate(
                 new PKCS8EncodedKeySpec(Base64.getDecoder().decode(PRIVATE_KEY)));
