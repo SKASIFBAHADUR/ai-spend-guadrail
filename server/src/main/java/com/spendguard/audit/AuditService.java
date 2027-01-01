@@ -36,7 +36,7 @@ public class AuditService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void append(UUID org, String type, String actorType,
                        UUID actorId, UUID entityId, String payload) {
-        Head head = head(" FOR UPDATE"); // one writer at a time
+        Head head = head(" FOR UPDATE");
         long seq = head.seq() + 1;
         Instant at = clock.instant().truncatedTo(ChronoUnit.MICROS);
         Event e = new Event(seq, org, type, actorType, actorId, entityId,
@@ -69,8 +69,14 @@ public class AuditService {
         return new VerifyResult(ok, seq, ok ? null : seq + 1);
     }
 
-    public List<Event> latest() {
-        return read("SELECT * FROM audit_event ORDER BY seq DESC LIMIT 100");
+    @Transactional(readOnly = true)
+    public List<Event> latest(UUID organizationId) {
+        return jdbc.query("""
+                SELECT * FROM audit_event
+                WHERE organization_id = ?
+                ORDER BY seq DESC
+                LIMIT 100
+                """, (rs, i) -> mapEvent(rs), organizationId);
     }
 
     private Head head(String lock) {
@@ -80,7 +86,11 @@ public class AuditService {
     }
 
     private List<Event> read(String sql) {
-        return jdbc.query(sql, (rs, i) -> new Event(
+        return jdbc.query(sql, (rs, i) -> mapEvent(rs));
+    }
+
+    private Event mapEvent(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new Event(
                 rs.getLong("seq"),
                 rs.getObject("organization_id", UUID.class),
                 rs.getString("event_type"),
@@ -90,10 +100,10 @@ public class AuditService {
                 rs.getString("payload"),
                 rs.getString("prev_hash"),
                 rs.getString("hash"),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant()));
+                rs.getObject("created_at", OffsetDateTime.class).toInstant());
     }
 
-    // length prefixes stop ("ab","c") and ("a","bc") from hashing the same
+    // Length prefixes make field boundaries unambiguous.
     private String hash(Event e) {
         StringBuilder text = new StringBuilder();
         for (Object field : new Object[] {e.prevHash(), e.seq(), e.organizationId(),
