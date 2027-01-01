@@ -62,6 +62,12 @@ class SecurityTest {
     }
 
     @Test
+    void adminCannotUseUserAgentDirectory() throws Exception {
+        mvc.perform(get("/api/agents").with(user("admin").roles("ADMIN")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void postWithoutCsrfTokenFails() throws Exception {
         mvc.perform(post("/api/admin/users").with(user("a").roles("ADMIN")))
                 .andExpect(status().isForbidden());
