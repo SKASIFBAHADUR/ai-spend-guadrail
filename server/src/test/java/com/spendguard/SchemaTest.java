@@ -119,10 +119,26 @@ class SchemaTest {
     @Test
     void twoLiveTransactionsForQuoteFailOnUqQuoteInUse() {
         UUID org = UUID.randomUUID(), agent = UUID.randomUUID(), merchant = UUID.randomUUID();
+        UUID user = UUID.randomUUID(), task = UUID.randomUUID(), authorization = UUID.randomUUID();
         UUID listing = UUID.randomUUID(), quote = UUID.randomUUID();
         jdbc.update("INSERT INTO organization (id, name, budget_paise) VALUES (?, 'quote-org', 100000)", org);
         jdbc.update("INSERT INTO agent (id, organization_id, name, status) VALUES (?, ?, 'quote-agent', 'ACTIVE')",
                 agent, org);
+        jdbc.update("""
+                INSERT INTO app_user (id, organization_id, email, password_hash, role)
+                VALUES (?, ?, 'quote-owner@example.com', 'hash', 'USER')
+                """, user, org);
+        jdbc.update("""
+                INSERT INTO task (id, organization_id, owner_id, category, operation, origin,
+                    destination, travel_date, budget_paise, status)
+                VALUES (?, ?, ?, 'FLIGHT', 'BOOK', 'HYD', 'DEL', DATE '2027-01-15', 50000, 'OPEN')
+                """, task, org, user);
+        jdbc.update("""
+                INSERT INTO spend_authorization (id, organization_id, task_id, agent_id,
+                    signed_payload, signature, key_id, max_paise, max_payments, status, expires_at)
+                VALUES (?, ?, ?, ?, 'payload', 'signature', 'key', 40000, 2, 'ACTIVE',
+                    TIMESTAMPTZ '2027-12-31 23:59:59+00')
+                """, authorization, org, task, agent);
         jdbc.update("""
                 INSERT INTO merchant (id, organization_id, code, name, category)
                 VALUES (?, ?, 'TEST01', 'Test Merchant', 'FLIGHT')
@@ -138,13 +154,15 @@ class SchemaTest {
                     TIMESTAMPTZ '2027-12-31 23:59:59+00')
                 """, quote, listing, merchant);
         String sql = """
-                INSERT INTO payment_transaction (id, organization_id, agent_id, quote_id, amount_paise,
-                    idempotency_key, request_hash, provider_reference, decision, reservation_status, status)
-                VALUES (?, ?, ?, ?, 15000, ?, ?, ?, 'APPROVED', 'HELD', 'RESERVED')
+                INSERT INTO payment_transaction (id, organization_id, task_id, authorization_id, agent_id,
+                    quote_id, merchant_id, amount_paise, idempotency_key, request_hash, provider_reference,
+                    decision, reservation_status, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 15000, ?, ?, ?, 'APPROVED', 'HELD', 'RESERVED')
                 """;
-        jdbc.update(sql, UUID.randomUUID(), org, agent, quote, "quote-key-1", "hash-1", "provider-q1");
-        assertConstraint("uq_quote_in_use", () -> jdbc.update(sql, UUID.randomUUID(), org, agent, quote,
-                "quote-key-2", "hash-2", "provider-q2"));
+        jdbc.update(sql, UUID.randomUUID(), org, task, authorization, agent, quote, merchant,
+                "quote-key-1", "hash-1", "provider-q1");
+        assertConstraint("uq_quote_in_use", () -> jdbc.update(sql, UUID.randomUUID(), org, task, authorization,
+                agent, quote, merchant, "quote-key-2", "hash-2", "provider-q2"));
     }
 
     @Test
