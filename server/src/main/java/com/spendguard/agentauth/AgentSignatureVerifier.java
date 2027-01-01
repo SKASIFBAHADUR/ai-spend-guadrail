@@ -46,8 +46,6 @@ public class AgentSignatureVerifier {
                 throw new IllegalArgumentException();
             if (signatureHeader == null || signatureHeader.isBlank())
                 throw new IllegalArgumentException();
-            if (idempotencyKey != null && !idempotencyKey.matches("[A-Za-z0-9_-]{8,64}"))
-                throw new IllegalArgumentException();
 
             Agent agent = agents.findById(agentId).orElseThrow();
             if (agent.getStatus() != AgentStatus.ACTIVE) throw new IllegalArgumentException();
