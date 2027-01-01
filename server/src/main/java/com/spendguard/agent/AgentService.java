@@ -110,8 +110,7 @@ public class AgentService {
 
     @Transactional
     public void revokeKey(UUID organizationId, UUID actorId, UUID agentId, UUID keyId) {
-        Agent agent = agents.findByIdAndOrganizationId(agentId, organizationId)
-                .orElseThrow(() -> new NotFoundException("Agent not found"));
+        Agent agent = lockAgent(organizationId, agentId);
         AgentKey key = keys.findByIdAndAgentId(keyId, agent.getId())
                 .orElseThrow(() -> new NotFoundException("Agent key not found"));
         if (key.getStatus() != AgentKeyStatus.REVOKED) {
