@@ -97,6 +97,19 @@ class AgentSignatureFilterTest {
         assertEquals(200, response.getStatus());
     }
 
+    @Test
+    void oversizedBodyReturns413WithoutCallingVerifier() throws Exception {
+        MockHttpServletRequest request = validRequest("POST", "/api/agent/payments");
+        request.setContent(new byte[16 * 1024 + 1]);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, new MockFilterChain());
+
+        assertEquals(413, response.getStatus());
+        verify(verifier, never()).authenticate(anyString(), anyString(), any(),
+                anyString(), anyString(), anyString(), anyString(), anyString(), any());
+    }
+
     private static MockHttpServletRequest validRequest(String method, String path) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setMethod(method);
