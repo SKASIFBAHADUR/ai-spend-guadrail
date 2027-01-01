@@ -1,7 +1,6 @@
 package com.spendguard;
 
 import org.junit.jupiter.api.Test;
-import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -153,12 +152,20 @@ class SchemaTest {
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .satisfies(error -> {
                     Throwable root = error.getCause();
-                    while (root != null && !(root instanceof ConstraintViolationException)) {
+                    while (root != null
+                            && !root.getClass().getName().equals("org.postgresql.util.PSQLException")) {
                         root = root.getCause();
                     }
-                    assertThat(root).isInstanceOf(ConstraintViolationException.class);
-                    assertThat(((ConstraintViolationException) root).getConstraintName())
-                            .isEqualTo(expected);
+                    assertThat(root).isNotNull();
+                    try {
+                        Object serverError = root.getClass().getMethod("getServerErrorMessage").invoke(root);
+                        String actual = (String) serverError.getClass()
+                                .getMethod("getConstraint").invoke(serverError);
+                        assertThat(actual).isEqualTo(expected);
+                    } catch (ReflectiveOperationException reflectionFailure) {
+                        throw new AssertionError("Could not inspect PostgreSQL constraint name",
+                                reflectionFailure);
+                    }
                 });
     }
 }
