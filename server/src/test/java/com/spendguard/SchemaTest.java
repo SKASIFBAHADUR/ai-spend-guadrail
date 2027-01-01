@@ -81,8 +81,8 @@ class SchemaTest {
                 agent, org);
         String sql = """
                 INSERT INTO payment_transaction (id, organization_id, agent_id, idempotency_key,
-                    request_hash, provider_reference, decision, reservation_status, status)
-                VALUES (?, ?, ?, ?, ?, ?, 'APPROVED', 'NONE', 'REJECTED')
+                    request_hash, provider_reference, decision, reservation_status, status, rejection_code)
+                VALUES (?, ?, ?, ?, ?, ?, 'REJECTED', 'NONE', 'REJECTED', 'TEST_REJECTED')
                 """;
         jdbc.update(sql, UUID.randomUUID(), org, agent, "same-key", "hash-1", "provider-1");
         assertConstraint("uq_agent_key", () -> jdbc.update(sql, UUID.randomUUID(), org, agent,
@@ -145,6 +145,52 @@ class SchemaTest {
         jdbc.update(sql, UUID.randomUUID(), org, agent, quote, "quote-key-1", "hash-1", "provider-q1");
         assertConstraint("uq_quote_in_use", () -> jdbc.update(sql, UUID.randomUUID(), org, agent, quote,
                 "quote-key-2", "hash-2", "provider-q2"));
+    }
+
+    @Test
+    void rejectedTransactionRequiresRejectionCode() {
+        UUID org = UUID.randomUUID(), agent = UUID.randomUUID();
+        jdbc.update("INSERT INTO organization (id, name, budget_paise) VALUES (?, 'reason-org', 100000)", org);
+        jdbc.update("INSERT INTO agent (id, organization_id, name, status) VALUES (?, ?, 'reason-agent', 'ACTIVE')",
+                agent, org);
+        String sql = """
+                INSERT INTO payment_transaction (id, organization_id, agent_id, idempotency_key,
+                    request_hash, provider_reference, decision, reservation_status, status)
+                VALUES (?, ?, ?, 'reason-key', 'hash', 'provider-reason', 'REJECTED', 'NONE', 'REJECTED')
+                """;
+        assertConstraint("ck_txn_rejected_reason",
+                () -> jdbc.update(sql, UUID.randomUUID(), org, agent));
+    }
+
+    @Test
+    void approvedTransactionRequiresCompleteReferences() {
+        UUID org = UUID.randomUUID(), agent = UUID.randomUUID();
+        jdbc.update("INSERT INTO organization (id, name, budget_paise) VALUES (?, 'complete-org', 100000)", org);
+        jdbc.update("INSERT INTO agent (id, organization_id, name, status) VALUES (?, ?, 'complete-agent', 'ACTIVE')",
+                agent, org);
+        String sql = """
+                INSERT INTO payment_transaction (id, organization_id, agent_id, idempotency_key,
+                    request_hash, provider_reference, decision, reservation_status, status)
+                VALUES (?, ?, ?, 'complete-key', 'hash', 'provider-complete', 'APPROVED', 'HELD', 'RESERVED')
+                """;
+        assertConstraint("ck_txn_approved_complete",
+                () -> jdbc.update(sql, UUID.randomUUID(), org, agent));
+    }
+
+    @Test
+    void transactionStatusAndReservationMustAgree() {
+        UUID org = UUID.randomUUID(), agent = UUID.randomUUID();
+        jdbc.update("INSERT INTO organization (id, name, budget_paise) VALUES (?, 'state-org', 100000)", org);
+        jdbc.update("INSERT INTO agent (id, organization_id, name, status) VALUES (?, ?, 'state-agent', 'ACTIVE')",
+                agent, org);
+        String sql = """
+                INSERT INTO payment_transaction (id, organization_id, agent_id, idempotency_key,
+                    request_hash, provider_reference, decision, reservation_status, status, rejection_code)
+                VALUES (?, ?, ?, 'state-key', 'hash', 'provider-state', 'REJECTED', 'HELD', 'REJECTED',
+                    'TEST_REJECTED')
+                """;
+        assertConstraint("ck_txn_state",
+                () -> jdbc.update(sql, UUID.randomUUID(), org, agent));
     }
 
     private void assertConstraint(String expected, org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
