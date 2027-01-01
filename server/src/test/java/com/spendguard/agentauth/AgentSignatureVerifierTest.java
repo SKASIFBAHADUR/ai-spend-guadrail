@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.spendguard.agent.Agent;
 import com.spendguard.agent.AgentKey;
 import com.spendguard.agent.AgentKeyRepository;
+import com.spendguard.agent.AgentKeyStatus;
 import com.spendguard.agent.AgentRepository;
 import java.security.KeyFactory;
 import java.security.Signature;
@@ -97,12 +98,85 @@ class AgentSignatureVerifierTest {
     }
 
     @Test
+    void rejectsRevokedKeyBeforeClaimingNonce() throws Exception {
+        stubActiveAgentAndKey();
+        key.revoke();
+        String signature = sign("GET", "/api/agent/listings", new byte[0], null);
+
+        assertThrows(InvalidAgentSignatureException.class,
+                () -> authenticate(signature, TIME));
+        verify(nonces, never()).claim(any(), any(), any());
+    }
+
+    @Test
+    void rejectsExpiredKeyBeforeClaimingNonce() throws Exception {
+        stubActiveAgentAndKey();
+        key.expireAt(NOW);
+        String signature = sign("GET", "/api/agent/listings", new byte[0], null);
+
+        assertThrows(InvalidAgentSignatureException.class,
+                () -> authenticate(signature, TIME));
+        verify(nonces, never()).claim(any(), any(), any());
+    }
+
+    @Test
+    void rejectsTimestampOutsideClockSkewBeforeClaimingNonce() throws Exception {
+        stubActiveAgentAndKey();
+        String staleTime = "2027-01-01T09:58:59Z";
+        String signature = signAt("GET", "/api/agent/listings", new byte[0], null, staleTime);
+
+        assertThrows(InvalidAgentSignatureException.class,
+                () -> authenticate(signature, staleTime));
+        verify(nonces, never()).claim(any(), any(), any());
+    }
+
+    @Test
+    void rejectsInvalidSignatureBeforeClaimingNonce() throws Exception {
+        stubActiveAgentAndKey();
+        String validSignature = sign("GET", "/api/agent/listings", new byte[0], null);
+        String invalidSignature = Base64.getEncoder().encodeToString(
+                (validSignature + "tampered").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        assertThrows(InvalidAgentSignatureException.class,
+                () -> authenticate(invalidSignature, TIME));
+        verify(nonces, never()).claim(any(), any(), any());
+    }
+
+    @Test
+    void rejectsKeyNotOwnedByAgentBeforeClaimingNonce() throws Exception {
+        when(agents.findById(AGENT_ID)).thenReturn(Optional.of(agent));
+        when(keys.findByIdAndAgentId(KEY_ID, AGENT_ID)).thenReturn(Optional.empty());
+        String signature = sign("GET", "/api/agent/listings", new byte[0], null);
+
+        assertThrows(InvalidAgentSignatureException.class,
+                () -> authenticate(signature, TIME));
+        verify(nonces, never()).claim(any(), any(), any());
+    }
+
+    @Test
+    void propagatesNonceStoreFailureInsteadOfReturningUnauthorized() throws Exception {
+        stubActiveAgentAndKey();
+        String signature = sign("GET", "/api/agent/listings", new byte[0], null);
+        when(nonces.claim(eq(AGENT_ID), eq(NONCE), eq(NOW.plusSeconds(120))))
+                .thenThrow(new IllegalStateException("database unavailable"));
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> authenticate(signature, TIME));
+        assertEquals("database unavailable", exception.getMessage());
+    }
+
+    @Test
     void rejectsOversizedBodyBeforeDatabaseLookups() {
         assertThrows(PayloadTooLargeException.class,
                 () -> verifier.authenticate("POST", "/api/agent/payments",
                         new byte[16 * 1024 + 1], AGENT_ID.toString(), KEY_ID.toString(),
                         TIME, NONCE, "unused", null));
         verify(agents, never()).findById(any());
+    }
+
+    private UUID authenticate(String signature, String timestamp) {
+        return verifier.authenticate("GET", "/api/agent/listings", new byte[0],
+                AGENT_ID.toString(), KEY_ID.toString(), timestamp, NONCE, signature, null);
     }
 
     private void stubActiveAgentAndKey() {
@@ -112,12 +186,17 @@ class AgentSignatureVerifierTest {
 
     private static String sign(String method, String path, byte[] body, String idempotency)
             throws Exception {
+        return signAt(method, path, body, idempotency, TIME);
+    }
+
+    private static String signAt(String method, String path, byte[] body, String idempotency,
+                                 String timestamp) throws Exception {
         var privateKey = KeyFactory.getInstance("Ed25519").generatePrivate(
                 new PKCS8EncodedKeySpec(Base64.getDecoder().decode(PRIVATE_KEY)));
         Signature signer = Signature.getInstance("Ed25519");
         signer.initSign(privateKey);
         signer.update(SignedRequestCanonicalizer.canonicalBytes(method, path, body,
-                AGENT_ID, KEY_ID, TIME, NONCE, idempotency));
+                AGENT_ID, KEY_ID, timestamp, NONCE, idempotency));
         return Base64.getEncoder().encodeToString(signer.sign());
     }
 }
