@@ -48,11 +48,15 @@ class AuditTest {
 
     @Test
     void deletingLastRowIsDetected() {
-        jdbc.update("DELETE FROM audit_event WHERE seq = 2");
+        Long lastSeq = jdbc.queryForObject(
+                "SELECT MAX(seq) FROM audit_event WHERE organization_id = ?",
+                Long.class, org);
+        jdbc.update("DELETE FROM audit_event WHERE seq = ?", lastSeq);
+
         AuditService.VerifyResult result = audit.verifyChain();
         assertThat(result.valid()).isFalse();
-        assertThat(result.eventsChecked()).isEqualTo(1);
-        assertThat(result.brokenAtSeq()).isEqualTo(2L);
+        assertThat(result.eventsChecked()).isEqualTo(lastSeq - 1);
+        assertThat(result.brokenAtSeq()).isEqualTo(lastSeq);
     }
 
     @Test
