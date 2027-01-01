@@ -1,7 +1,7 @@
 package com.spendguard;
 
 import org.junit.jupiter.api.Test;
-import org.postgresql.util.PSQLException;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
@@ -153,11 +153,11 @@ class SchemaTest {
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .satisfies(error -> {
                     Throwable root = error.getCause();
-                    while (root != null && !(root instanceof PSQLException)) {
+                    while (root != null && !(root instanceof ConstraintViolationException)) {
                         root = root.getCause();
                     }
-                    assertThat(root).isInstanceOf(PSQLException.class);
-                    assertThat(((PSQLException) root).getServerErrorMessage().getConstraint())
+                    assertThat(root).isInstanceOf(ConstraintViolationException.class);
+                    assertThat(((ConstraintViolationException) root).getConstraintName())
                             .isEqualTo(expected);
                 });
     }
