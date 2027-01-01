@@ -6,10 +6,12 @@ import com.spendguard.agent.AgentKeyRepository;
 import com.spendguard.agent.AgentKeyStatus;
 import com.spendguard.agent.AgentRepository;
 import com.spendguard.agent.AgentStatus;
+import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -34,8 +36,9 @@ public class AgentSignatureVerifier {
                              String agentHeader, String keyHeader, String timestampHeader,
                              String nonceHeader, String signatureHeader,
                              String idempotencyKey) {
+        if (body.length > 16 * 1024) throw new PayloadTooLargeException();
+
         try {
-            if (body.length > 16 * 1024) throw new PayloadTooLargeException();
             UUID agentId = canonicalUuid(agentHeader);
             UUID keyId = canonicalUuid(keyHeader);
             if (timestampHeader == null || !timestampHeader.matches(
@@ -47,15 +50,19 @@ public class AgentSignatureVerifier {
             if (signatureHeader == null || signatureHeader.isBlank())
                 throw new IllegalArgumentException();
 
-            Agent agent = agents.findById(agentId).orElseThrow();
-            if (agent.getStatus() != AgentStatus.ACTIVE) throw new IllegalArgumentException();
-            AgentKey key = keys.findByIdAndAgentId(keyId, agentId).orElseThrow();
-            if (key.getStatus() != AgentKeyStatus.ACTIVE) throw new IllegalArgumentException();
+            Agent agent = agents.findById(agentId)
+                    .orElseThrow(InvalidAgentSignatureException::new);
+            if (agent.getStatus() != AgentStatus.ACTIVE)
+                throw new InvalidAgentSignatureException();
+            AgentKey key = keys.findByIdAndAgentId(keyId, agentId)
+                    .orElseThrow(InvalidAgentSignatureException::new);
+            if (key.getStatus() != AgentKeyStatus.ACTIVE)
+                throw new InvalidAgentSignatureException();
             Instant now = clock.instant();
             if (key.getExpiresAt() != null && !key.getExpiresAt().isAfter(now))
-                throw new IllegalArgumentException();
+                throw new InvalidAgentSignatureException();
             if (Duration.between(timestamp, now).abs().compareTo(CLOCK_SKEW) > 0)
-                throw new IllegalArgumentException();
+                throw new InvalidAgentSignatureException();
 
             byte[] signatureBytes = Base64.getDecoder().decode(signatureHeader);
             byte[] publicKeyBytes = Base64.getDecoder().decode(key.getPublicKey());
@@ -66,18 +73,19 @@ public class AgentSignatureVerifier {
             verifier.update(SignedRequestCanonicalizer.canonicalBytes(
                     method, pathAndQuery, body, agentId, keyId, timestampHeader,
                     nonceHeader, idempotencyKey));
-            if (!verifier.verify(signatureBytes)) throw new IllegalArgumentException();
+            if (!verifier.verify(signatureBytes)) throw new InvalidAgentSignatureException();
             if (!nonces.claim(agentId, nonceHeader, timestamp.plusSeconds(120)))
-                throw new IllegalArgumentException();
+                throw new InvalidAgentSignatureException();
             return agentId;
-        } catch (PayloadTooLargeException e) {
+        } catch (InvalidAgentSignatureException e) {
             throw e;
-        } catch (Exception e) {
+        } catch (IllegalArgumentException | DateTimeException | GeneralSecurityException e) {
             throw new InvalidAgentSignatureException();
         }
     }
 
     private static UUID canonicalUuid(String value) {
+        if (value == null) throw new IllegalArgumentException();
         UUID id = UUID.fromString(value);
         if (!id.toString().equals(value)) throw new IllegalArgumentException();
         return id;
