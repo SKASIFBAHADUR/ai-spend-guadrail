@@ -42,4 +42,8 @@ public class AppPrincipal implements UserDetails {
         return user.getId();
     }
 
+    public java.util.UUID getOrganizationId() {
+        return user.getOrganizationId();
+    }
+
 }
