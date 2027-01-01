@@ -2,7 +2,6 @@ package com.spendguard.agentauth;
 
 import java.time.Instant;
 import java.util.UUID;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,12 +16,7 @@ public class NonceService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean claim(UUID agentId, String nonce, Instant expiresAt) {
-        try {
-            nonces.saveAndFlush(new UsedNonce(agentId, nonce, expiresAt));
-            return true;
-        } catch (DataIntegrityViolationException duplicate) {
-            return false;
-        }
+        return nonces.insertIfAbsent(agentId, nonce, expiresAt) == 1;
     }
 
     @Transactional
