@@ -19,45 +19,64 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 public class AgentSignatureFilter extends OncePerRequestFilter {
     private static final int MAX_BODY = 16 * 1024;
+    private static final String IDEMPOTENCY_PATTERN = "[A-Za-z0-9_-]{8,64}";
     private final AgentSignatureVerifier verifier;
     private final ObjectMapper mapper;
 
     public AgentSignatureFilter(AgentSignatureVerifier verifier, ObjectMapper mapper) {
-        this.verifier = verifier; this.mapper = mapper;
+        this.verifier = verifier;
+        this.mapper = mapper;
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
+        final byte[] body;
+        final UUID agentId;
+        final String idempotencyKey;
         try {
             if (request.getContentLengthLong() > MAX_BODY) {
                 writeProblem(response, HttpStatus.PAYLOAD_TOO_LARGE, "Request body too large");
                 return;
             }
-            byte[] body = request.getInputStream().readNBytes(MAX_BODY + 1);
+            body = request.getInputStream().readNBytes(MAX_BODY + 1);
             if (body.length > MAX_BODY) {
                 writeProblem(response, HttpStatus.PAYLOAD_TOO_LARGE, "Request body too large");
                 return;
             }
+
             String agent = single(request, "X-Agent-Id", true);
             String key = single(request, "X-Key-Id", true);
             String timestamp = single(request, "X-Timestamp", true);
             String nonce = single(request, "X-Nonce", true);
             String signature = single(request, "X-Signature", true);
-            String idempotency = single(request, "Idempotency-Key", false);
+            idempotencyKey = single(request, "Idempotency-Key", false);
             String pathAndQuery = request.getRequestURI()
                     + (request.getQueryString() == null ? "" : "?" + request.getQueryString());
-            UUID agentId = verifier.authenticate(request.getMethod(), pathAndQuery, body,
-                    agent, key, timestamp, nonce, signature, idempotency);
-            var authentication = new UsernamePasswordAuthenticationToken(
-                    agentId.toString(), null,
-                    Collections.singletonList(new SimpleGrantedAuthority("ROLE_AGENT")));
-            SecurityContextHolder.getContext().setAuthentication(authentication);
-            chain.doFilter(new ReplayableRequest(request, body), response);
+
+            agentId = verifier.authenticate(request.getMethod(), pathAndQuery, body,
+                    agent, key, timestamp, nonce, signature, idempotencyKey);
+        } catch (PayloadTooLargeException e) {
+            writeProblem(response, HttpStatus.PAYLOAD_TOO_LARGE, "Request body too large");
+            return;
         } catch (InvalidAgentSignatureException | IllegalArgumentException e) {
             SecurityContextHolder.clearContext();
             writeProblem(response, HttpStatus.UNAUTHORIZED, "Agent authentication failed");
+            return;
         }
+
+        if ("POST".equalsIgnoreCase(request.getMethod())
+                && "/api/agent/payments".equals(request.getRequestURI())
+                && (idempotencyKey == null || !idempotencyKey.matches(IDEMPOTENCY_PATTERN))) {
+            writeProblem(response, HttpStatus.BAD_REQUEST, "A valid Idempotency-Key is required");
+            return;
+        }
+
+        var authentication = new UsernamePasswordAuthenticationToken(
+                agentId.toString(), null,
+                Collections.singletonList(new SimpleGrantedAuthority("ROLE_AGENT")));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        chain.doFilter(new ReplayableRequest(request, body), response);
     }
 
     private static String single(HttpServletRequest request, String name, boolean required) {
@@ -67,8 +86,8 @@ public class AgentSignatureFilter extends OncePerRequestFilter {
             return null;
         }
         String value = values.nextElement();
-        if (values.hasMoreElements() || value == null || value.isBlank())
-            throw new IllegalArgumentException();
+        if (values.hasMoreElements()) throw new IllegalArgumentException();
+        if (required && (value == null || value.isBlank())) throw new IllegalArgumentException();
         return value;
     }
 
